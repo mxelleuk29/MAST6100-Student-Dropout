@@ -1177,7 +1177,7 @@ rf_final$confusion
 
 top_final_importance
 
-# 11. Support Vector Machine ---------------------------------
+# 11. Support Vector Machine 
 
 #load required package
 library(e1071)
@@ -1570,5 +1570,1024 @@ write.csv(svm_cv_summary,
 write.csv(svm_comparison,
           "results/svm_model_comparison.csv",
           row.names = FALSE)
+summary(svm_final)
+
+svm_final$tot.nSV
+
+svm_final_train_cm
+
+svm_comparison
+
+library(keras3)
+use_backend("tensorflow")
+
+# 12. Deep Neural Network
+
+#load required package
+library(keras3)
+
+#select tensorflow backend
+use_backend("tensorflow")
+
+#set seed for reproducibility
+set.seed(42)
+keras3::set_random_seed(42)
+
+#prepare the training predictors
+dnn_train_x <- as.matrix(
+  train_glm[, -1]
+)
+
+#identify the outcome classes
+dnn_classes <- levels(train_glm$target)
+
+dnn_classes
+
+#convert training labels to numerical values
+dnn_train_labels <- as.integer(train_glm$target) - 1
+
+#check numerical class labels
+table(dnn_train_labels)
+
+#one-hot encode the response variable
+dnn_train_y <- to_categorical(
+  dnn_train_labels,
+  num_classes = 3
+)
+
+#check the dimensions
+dim(dnn_train_x)
+dim(dnn_train_y)
+
+#check the encoded response
+head(dnn_train_y)
+
+#check that each observation belongs to one class
+all(rowSums(dnn_train_y) == 1)
+
+#prepare the training predictors
+dnn_train_x <- as.matrix(train_glm[, -1])
+
+#identify the outcome classes
+dnn_classes <- levels(train_glm$target)
+
+dnn_classes
+
+#convert class labels to numerical values
+dnn_train_labels <- as.integer(train_glm$target) - 1
+
+table(dnn_train_labels)
+
+#one-hot encode the response variable
+dnn_train_y <- to_categorical(
+  dnn_train_labels,
+  num_classes = 3
+)
+
+#check the dimensions
+dim(dnn_train_x)
+dim(dnn_train_y)
+
+#check the encoded response
+head(dnn_train_y)
+
+#check that each observation belongs to one class
+all(rowSums(dnn_train_y) == 1)
 
 
+#construct the deep neural network
+dnn_model <- keras_model_sequential(
+  input_shape = c(ncol(dnn_train_x))
+) |>
+  layer_dense(units = 64,
+              activation = "relu") |>
+  layer_dense(units = 32,
+              activation = "relu") |>
+  layer_dense(units = 3,
+              activation = "softmax")
+
+#display the neural network architecture
+summary(dnn_model)
+
+#compile the neural network
+dnn_model |> compile(
+  optimizer = optimizer_adam(
+    learning_rate = 0.001
+  ),
+  loss = "categorical_crossentropy",
+  metrics = c("accuracy")
+)
+
+dnn_classes
+
+table(dnn_train_labels)
+
+dim(dnn_train_x)
+
+dim(dnn_train_y)
+
+head(dnn_train_y)
+
+summary(dnn_model)
+
+
+#create a function to construct and compile the neural network
+build_dnn <- function(input_size, hidden1, hidden2) {
+  
+  model <- keras_model_sequential(
+    input_shape = c(input_size)
+  ) |>
+    layer_dense(units = hidden1,
+                activation = "relu") |>
+    layer_dense(units = hidden2,
+                activation = "relu") |>
+    layer_dense(units = 3,
+                activation = "softmax")
+  
+  model |> compile(
+    optimizer = optimizer_adam(
+      learning_rate = 0.001
+    ),
+    loss = "categorical_crossentropy",
+    metrics = c("accuracy")
+  )
+  
+  return(model)
+}
+
+#deep neural network hyperparameter tuning
+set.seed(42)
+
+#define candidate architectures
+dnn_grid <- data.frame(
+  Hidden1 = c(32, 64),
+  Hidden2 = c(16, 32)
+)
+
+#store cross-validation results
+dnn_cv_results <- data.frame()
+
+#store training and validation histories
+dnn_histories <- list()
+
+#repeat the process for each fold
+for (i in seq_along(cv_folds)) {
+  
+  fold_train <- train_data[-cv_folds[[i]], ]
+  fold_valid <- train_data[cv_folds[[i]], ]
+  
+  #preprocess both datasets
+  processed <- prepare_fold(fold_train, fold_valid)
+  
+  #prepare input matrices
+  x_train <- as.matrix(processed$train[, -1])
+  x_valid <- as.matrix(processed$valid[, -1])
+  
+  #one-hot encode the outcomes
+  y_train <- to_categorical(
+    match(processed$train$target, dnn_classes) - 1,
+    num_classes = 3
+  )
+  
+  y_valid <- to_categorical(
+    match(processed$valid$target, dnn_classes) - 1,
+    num_classes = 3
+  )
+  
+  #test each architecture
+  for (j in seq_len(nrow(dnn_grid))) {
+    
+    keras3::set_random_seed(42 + i)
+    
+    model <- build_dnn(
+      ncol(x_train),
+      dnn_grid$Hidden1[j],
+      dnn_grid$Hidden2[j]
+    )
+    
+    #train the neural network
+    history <- model |> fit(
+      x_train,
+      y_train,
+      epochs = 30,
+      batch_size = 32,
+      validation_data = list(x_valid, y_valid),
+      verbose = 0
+    )
+    
+    #store the learning history
+    dnn_histories[[paste(i, j, sep = "_")]] <- history
+    
+    #predict validation probabilities
+    probabilities <- predict(
+      model,
+      x_valid,
+      verbose = 0
+    )
+    
+    #convert probabilities to predicted classes
+    predictions <- factor(
+      dnn_classes[max.col(probabilities,
+                          ties.method = "first")],
+      levels = dnn_classes
+    )
+    
+    #calculate performance metrics
+    cm <- caret::confusionMatrix(
+      predictions,
+      processed$valid$target
+    )
+    
+    f1_scores <- cm$byClass[, "F1"]
+    f1_scores[is.na(f1_scores)] <- 0
+    
+    recall <- cm$byClass[, "Sensitivity"]
+    
+    #store the results
+    dnn_cv_results <- rbind(
+      dnn_cv_results,
+      data.frame(
+        Fold = i,
+        Hidden1 = dnn_grid$Hidden1[j],
+        Hidden2 = dnn_grid$Hidden2[j],
+        Accuracy = mean(
+          predictions == processed$valid$target
+        ),
+        Macro_F1 = mean(f1_scores),
+        Dropout_Recall = recall[1],
+        Enrolled_Recall = recall[2],
+        Graduate_Recall = recall[3]
+      )
+    )
+    
+    cat("Fold:", i,
+        "| Architecture:",
+        dnn_grid$Hidden1[j],
+        dnn_grid$Hidden2[j],
+        "| Accuracy:",
+        round(mean(predictions ==
+                     processed$valid$target), 4),
+        "| Macro F1:",
+        round(mean(f1_scores), 4), "\n")
+  }
+}
+
+#summarise cross-validation results
+dnn_cv_summary <- aggregate(
+  cbind(Accuracy,
+        Macro_F1,
+        Dropout_Recall,
+        Enrolled_Recall,
+        Graduate_Recall) ~ Hidden1 + Hidden2,
+  data = dnn_cv_results,
+  FUN = mean
+)
+
+#convert performance metrics to percentages
+dnn_cv_summary[, -(1:2)] <-
+  dnn_cv_summary[, -(1:2)] * 100
+
+#display cross-validation results
+round(dnn_cv_summary, 2)
+
+#select the architecture with the highest macro f1-score
+best_dnn <- dnn_cv_summary[
+  which.max(dnn_cv_summary$Macro_F1), ]
+
+best_dnn
+
+#check the number of completed model fits
+nrow(dnn_cv_results)
+
+#identify the selected architecture
+best_architecture <- which(
+  dnn_grid$Hidden1 == best_dnn$Hidden1 &
+    dnn_grid$Hidden2 == best_dnn$Hidden2
+)
+
+#extract the learning history from the first fold
+selected_history <- dnn_histories[[
+  paste(1, best_architecture, sep = "_")
+]]
+
+#extract training and validation loss
+training_loss <- selected_history$metrics$loss
+validation_loss <- selected_history$metrics$val_loss
+
+#plot the learning curves
+plot(training_loss,
+     type = "l",
+     col = "deeppink",
+     lwd = 2,
+     ylim = range(c(training_loss, validation_loss)),
+     main = "Neural Network Learning Curves",
+     xlab = "Epoch",
+     ylab = "Categorical Cross-Entropy")
+
+lines(validation_loss,
+      col = "lightsalmon",
+      lwd = 2)
+
+legend("topright",
+       legend = c("Training Loss", "Validation Loss"),
+       col = c("deeppink", "lightsalmon"),
+       lty = 1,
+       lwd = 2,
+       cex = 0.8)
+#fit the final deep neural network
+keras3::set_random_seed(42)
+
+dnn_final <- build_dnn(
+  ncol(dnn_train_x),
+  best_dnn$Hidden1,
+  best_dnn$Hidden2
+)
+
+#display the final architecture
+summary(dnn_final)
+
+#train using the complete training dataset
+dnn_final_history <- dnn_final |> fit(
+  dnn_train_x,
+  dnn_train_y,
+  epochs = 30,
+  batch_size = 32,
+  verbose = 2
+)
+
+#predict training probabilities
+dnn_train_probs <- predict(
+  dnn_final,
+  dnn_train_x,
+  verbose = 0
+)
+
+#convert probabilities to predicted classes
+dnn_train_pred <- factor(
+  dnn_classes[max.col(dnn_train_probs,
+                      ties.method = "first")],
+  levels = dnn_classes
+)
+
+#calculate the training confusion matrix
+dnn_train_cm <- caret::confusionMatrix(
+  dnn_train_pred,
+  train_glm$target
+)
+
+dnn_train_cm
+
+#calculate training accuracy
+dnn_train_accuracy <- mean(
+  dnn_train_pred == train_glm$target
+)
+
+dnn_train_accuracy * 100
+
+#calculate training macro f1-score
+dnn_f1 <- dnn_train_cm$byClass[, "F1"]
+dnn_f1[is.na(dnn_f1)] <- 0
+
+dnn_train_macro_f1 <- mean(dnn_f1)
+
+dnn_train_macro_f1 * 100
+
+#save cross-validation results
+write.csv(dnn_cv_results,
+          "results/dnn_cv_results.csv",
+          row.names = FALSE)
+
+write.csv(dnn_cv_summary,
+          "results/dnn_cv_summary.csv",
+          row.names = FALSE)
+
+#check for identical predictor records across datasets
+predictor_names <- setdiff(names(train_data), "target")
+
+train_keys <- do.call(
+  paste,
+  c(train_data[, predictor_names], sep = "|")
+)
+
+test_keys <- do.call(
+  paste,
+  c(test_data[, predictor_names], sep = "|")
+)
+
+sum(test_keys %in% train_keys)
+
+round(dnn_cv_summary, 2)
+
+best_dnn
+
+dnn_train_accuracy * 100
+
+dnn_train_macro_f1 * 100
+
+sum(test_keys %in% train_keys)
+
+#create a regularised neural network
+build_regularised_dnn <- function(input_size) {
+  
+  model <- keras_model_sequential(
+    input_shape = c(input_size)
+  ) |>
+    layer_dense(units = 64,
+                activation = "relu") |>
+    layer_dropout(rate = 0.3) |>
+    layer_dense(units = 32,
+                activation = "relu") |>
+    layer_dropout(rate = 0.3) |>
+    layer_dense(units = 3,
+                activation = "softmax")
+  
+  model |> compile(
+    optimizer = optimizer_adam(
+      learning_rate = 0.001
+    ),
+    loss = "categorical_crossentropy",
+    metrics = c("accuracy")
+  )
+  
+  return(model)
+}
+
+#regularised neural network cross-validation
+dnn_reg_cv <- data.frame()
+dnn_reg_histories <- list()
+
+for (i in seq_along(cv_folds)) {
+  
+  keras3::set_random_seed(42 + i)
+  
+  #prepare fold datasets
+  fold_train <- train_data[-cv_folds[[i]], ]
+  fold_valid <- train_data[cv_folds[[i]], ]
+  
+  processed <- prepare_fold(fold_train, fold_valid)
+  
+  x_train <- as.matrix(processed$train[, -1])
+  x_valid <- as.matrix(processed$valid[, -1])
+  
+  y_train <- to_categorical(
+    match(processed$train$target, dnn_classes) - 1,
+    num_classes = 3
+  )
+  
+  y_valid <- to_categorical(
+    match(processed$valid$target, dnn_classes) - 1,
+    num_classes = 3
+  )
+  
+  #construct the regularised model
+  model <- build_regularised_dnn(ncol(x_train))
+  
+  #train the model
+  history <- model |> fit(
+    x_train,
+    y_train,
+    epochs = 15,
+    batch_size = 32,
+    validation_data = list(x_valid, y_valid),
+    verbose = 0
+  )
+  
+  dnn_reg_histories[[i]] <- history
+  
+  #predict validation probabilities
+  probabilities <- predict(model,
+                           x_valid,
+                           verbose = 0)
+  
+  #convert probabilities to classes
+  predictions <- factor(
+    dnn_classes[max.col(probabilities,
+                        ties.method = "first")],
+    levels = dnn_classes
+  )
+  
+  #calculate performance metrics
+  cm <- caret::confusionMatrix(
+    predictions,
+    processed$valid$target
+  )
+  
+  f1_scores <- cm$byClass[, "F1"]
+  f1_scores[is.na(f1_scores)] <- 0
+  
+  recall <- cm$byClass[, "Sensitivity"]
+  
+  #store cross-validation results
+  dnn_reg_cv <- rbind(
+    dnn_reg_cv,
+    data.frame(
+      Fold = i,
+      Accuracy = mean(
+        predictions == processed$valid$target
+      ),
+      Macro_F1 = mean(f1_scores),
+      Dropout_Recall = recall[1],
+      Enrolled_Recall = recall[2],
+      Graduate_Recall = recall[3]
+    )
+  )
+  
+  cat("Fold:", i,
+      "| Accuracy:", round(mean(predictions ==
+                                  processed$valid$target), 4),
+      "| Macro F1:", round(mean(f1_scores), 4),
+      "\n")
+}
+
+#summarise regularised cross-validation results
+dnn_reg_summary <- colMeans(
+  dnn_reg_cv[, -1]
+) * 100
+
+round(dnn_reg_summary, 2)
+
+#compare the neural network configurations
+dnn_comparison <- data.frame(
+  Model = c("Initial DNN", "Regularised DNN"),
+  Epochs = c(30, 15),
+  Dropout = c(0, 0.3),
+  CV_Accuracy = c(best_dnn$Accuracy,
+                  dnn_reg_summary["Accuracy"]),
+  CV_Macro_F1 = c(best_dnn$Macro_F1,
+                  dnn_reg_summary["Macro_F1"])
+)
+
+dnn_comparison
+
+#select the final neural network configuration
+keras3::set_random_seed(42)
+
+if (dnn_reg_summary["Macro_F1"] >= best_dnn$Macro_F1) {
+  
+  dnn_final <- build_regularised_dnn(
+    ncol(dnn_train_x)
+  )
+  
+  final_epochs <- 15
+  selected_dnn <- "Regularised DNN"
+  
+} else {
+  
+  dnn_final <- build_dnn(
+    ncol(dnn_train_x),
+    best_dnn$Hidden1,
+    best_dnn$Hidden2
+  )
+  
+  final_epochs <- 30
+  selected_dnn <- "Initial DNN"
+}
+
+#fit the selected neural network
+dnn_final_history <- dnn_final |> fit(
+  dnn_train_x,
+  dnn_train_y,
+  epochs = final_epochs,
+  batch_size = 32,
+  verbose = 2
+)
+
+#display the selected configuration
+selected_dnn
+final_epochs
+
+#calculate final training performance
+dnn_train_probs <- predict(
+  dnn_final,
+  dnn_train_x,
+  verbose = 0
+)
+
+dnn_train_pred <- factor(
+  dnn_classes[max.col(dnn_train_probs,
+                      ties.method = "first")],
+  levels = dnn_classes
+)
+
+dnn_train_cm <- caret::confusionMatrix(
+  dnn_train_pred,
+  train_glm$target
+)
+
+dnn_train_accuracy <- mean(
+  dnn_train_pred == train_glm$target
+)
+
+dnn_train_accuracy * 100
+
+#save regularised neural network results
+write.csv(dnn_reg_cv,
+          "results/dnn_regularised_cv.csv",
+          row.names = FALSE)
+
+#save neural network comparison
+write.csv(dnn_comparison,
+          "results/dnn_model_comparison.csv",
+          row.names = FALSE)
+
+dnn_comparison
+
+selected_dnn
+
+dnn_train_accuracy * 100
+
+# 13. Final Model Evaluation 
+
+#identify the actual test outcomes
+actual <- test_glm$target
+
+class_levels <- levels(actual)
+
+#check the test dataset
+dim(test_glm)
+table(actual)
+
+#check that training and testing predictors match
+stopifnot(identical(names(train_glm), names(test_glm)))
+
+#multinomial logistic regression predictions
+glm_test_pred <- predict(
+  glm_final,
+  newdata = test_glm
+)
+
+glm_test_probs <- predict(
+  glm_final,
+  newdata = test_glm,
+  type = "probs"
+)
+
+#random forest predictions
+rf_test_pred <- predict(
+  rf_final,
+  newdata = test_glm
+)
+
+rf_test_probs <- predict(
+  rf_final,
+  newdata = test_glm,
+  type = "prob"
+)
+
+#support vector machine predictions
+svm_test_pred <- predict(
+  svm_final,
+  newdata = test_glm
+)
+
+svm_probability_pred <- predict(
+  svm_final,
+  newdata = test_glm,
+  probability = TRUE
+)
+
+svm_test_probs <- attr(
+  svm_probability_pred,
+  "probabilities"
+)
+
+#prepare neural network test predictors
+dnn_test_x <- as.matrix(test_glm[, -1])
+
+#deep neural network probabilities
+dnn_test_probs <- predict(
+  dnn_final,
+  dnn_test_x,
+  verbose = 0
+)
+
+colnames(dnn_test_probs) <- dnn_classes
+
+#convert neural network probabilities to classes
+dnn_test_pred <- factor(
+  dnn_classes[max.col(dnn_test_probs,
+                      ties.method = "first")],
+  levels = class_levels
+)
+
+#check the number of predictions
+length(glm_test_pred)
+length(rf_test_pred)
+length(svm_test_pred)
+length(dnn_test_pred)
+
+#create a function to evaluate classification models
+evaluate_model <- function(model_name, predictions,
+                           probabilities, actual) {
+  
+  #ensure consistent class levels
+  predictions <- factor(
+    predictions,
+    levels = levels(actual)
+  )
+  
+  #calculate the confusion matrix
+  cm <- caret::confusionMatrix(
+    predictions,
+    actual
+  )
+  
+  #extract class-specific metrics
+  precision <- cm$byClass[, "Precision"]
+  recall <- cm$byClass[, "Sensitivity"]
+  f1 <- cm$byClass[, "F1"]
+  
+  #handle undefined scores
+  precision[is.na(precision)] <- 0
+  f1[is.na(f1)] <- 0
+  
+  #align probability columns with the outcome classes
+  probabilities <- as.matrix(probabilities)
+  probabilities <- probabilities[, levels(actual),
+                                 drop = FALSE]
+  
+  #check probability estimates
+  stopifnot(
+    nrow(probabilities) == length(actual),
+    all(is.finite(probabilities)),
+    all(abs(rowSums(probabilities) - 1) < 1e-5)
+  )
+  
+  #extract probabilities of the true outcomes
+  true_probs <- probabilities[
+    cbind(seq_along(actual),
+          as.integer(actual))
+  ]
+  
+  #calculate multiclass log loss
+  log_loss <- -mean(log(pmax(true_probs, 1e-15)))
+  
+  #create a performance summary
+  results <- data.frame(
+    Model = model_name,
+    Accuracy = mean(predictions == actual),
+    Error_Rate = mean(predictions != actual),
+    Macro_Precision = mean(precision),
+    Macro_Recall = mean(recall),
+    Macro_F1 = mean(f1),
+    Kappa = unname(cm$overall["Kappa"]),
+    Log_Loss = log_loss,
+    Dropout_Recall = recall[1],
+    Enrolled_Recall = recall[2],
+    Graduate_Recall = recall[3],
+    row.names = NULL
+  )
+  
+  return(list(
+    results = results,
+    confusion = cm,
+    class_metrics = cm$byClass
+  ))
+}
+
+#evaluate multinomial logistic regression
+glm_evaluation <- evaluate_model(
+  "Multinomial Logistic Regression",
+  glm_test_pred,
+  glm_test_probs,
+  actual
+)
+
+#evaluate random forest
+rf_evaluation <- evaluate_model(
+  "Random Forest",
+  rf_test_pred,
+  rf_test_probs,
+  actual
+)
+
+#evaluate support vector machine
+svm_evaluation <- evaluate_model(
+  "Support Vector Machine",
+  svm_test_pred,
+  svm_test_probs,
+  actual
+)
+
+#evaluate deep neural network
+dnn_evaluation <- evaluate_model(
+  "Deep Neural Network",
+  dnn_test_pred,
+  dnn_test_probs,
+  actual
+)
+
+#combine the performance results
+final_results <- rbind(
+  glm_evaluation$results,
+  rf_evaluation$results,
+  svm_evaluation$results,
+  dnn_evaluation$results
+)
+
+#identify metrics expressed as percentages
+percentage_columns <- c(
+  "Accuracy",
+  "Error_Rate",
+  "Macro_Precision",
+  "Macro_Recall",
+  "Macro_F1",
+  "Dropout_Recall",
+  "Enrolled_Recall",
+  "Graduate_Recall"
+)
+
+#convert the relevant metrics to percentages
+final_results[, percentage_columns] <-
+  final_results[, percentage_columns] * 100
+
+#display the final comparison
+print(final_results, digits = 4,
+      row.names = FALSE)
+
+#identify the model with the highest accuracy
+final_results$Model[
+  which.max(final_results$Accuracy)
+]
+
+#identify the model with the highest macro f1-score
+final_results$Model[
+  which.max(final_results$Macro_F1)
+]
+
+#identify the model with the highest dropout recall
+final_results$Model[
+  which.max(final_results$Dropout_Recall)
+]
+
+#identify the model with the lowest log loss
+final_results$Model[
+  which.min(final_results$Log_Loss)
+]
+
+#display the glm confusion matrix
+glm_evaluation$confusion$table
+
+#display the random forest confusion matrix
+rf_evaluation$confusion$table
+
+#display the svm confusion matrix
+svm_evaluation$confusion$table
+
+#display the deep neural network confusion matrix
+dnn_evaluation$confusion$table
+
+
+# 14. Final Model Comparison 
+
+#define short model names
+model_names <- c("GLM", "RF", "SVM", "DNN")
+
+#create a matrix of performance metrics
+performance_matrix <- rbind(
+  final_results$Accuracy,
+  final_results$Macro_Precision,
+  final_results$Macro_Recall,
+  final_results$Macro_F1
+)
+
+colnames(performance_matrix) <- model_names
+
+#save the model performance comparison graph
+png("plots/final_model_comparison.png",
+    width = 2000,
+    height = 1200,
+    res = 180)
+
+barplot(performance_matrix,
+        beside = TRUE,
+        col = c("deeppink", "lightsalmon",
+                "pink", "gold"),
+        border = NA,
+        ylim = c(0, 110),
+        main = "Final Model Performance Comparison",
+        xlab = "Classification Model",
+        ylab = "Performance (%)",
+        legend.text = c("Accuracy", "Macro Precision",
+                        "Macro Recall", "Macro F1"),
+        args.legend = list(x = "topright",
+                           cex = 0.8))
+
+dev.off()
+
+#create a matrix of class-specific recall
+recall_matrix <- rbind(
+  final_results$Dropout_Recall,
+  final_results$Enrolled_Recall,
+  final_results$Graduate_Recall
+)
+
+colnames(recall_matrix) <- model_names
+
+#save the class-specific performance graph
+png("plots/final_class_recall.png",
+    width = 2000,
+    height = 1200,
+    res = 180)
+
+barplot(recall_matrix,
+        beside = TRUE,
+        col = c("deeppink", "lightsalmon", "pink"),
+        border = NA,
+        ylim = c(0, 115),
+        main = "Class-Specific Recall by Model",
+        xlab = "Classification Model",
+        ylab = "Recall (%)",
+        legend.text = c("Dropout", "Enrolled", "Graduate"),
+        args.legend = list(x = "topright",
+                           cex = 0.8))
+
+dev.off()
+
+#create a matrix of class-specific recall
+recall_matrix <- rbind(
+  final_results$Dropout_Recall,
+  final_results$Enrolled_Recall,
+  final_results$Graduate_Recall
+)
+
+colnames(recall_matrix) <- model_names
+
+#save the class-specific performance graph
+png("plots/final_class_recall.png",
+    width = 2000,
+    height = 1200,
+    res = 180)
+
+barplot(recall_matrix,
+        beside = TRUE,
+        col = c("deeppink", "lightsalmon", "pink"),
+        border = NA,
+        ylim = c(0, 115),
+        main = "Class-Specific Recall by Model",
+        xlab = "Classification Model",
+        ylab = "Recall (%)",
+        legend.text = c("Dropout", "Enrolled", "Graduate"),
+        args.legend = list(x = "topright",
+                           cex = 0.8))
+
+dev.off()
+
+#save the log loss comparison graph
+png("plots/final_log_loss.png",
+    width = 1800,
+    height = 1200,
+    res = 180)
+
+barplot(final_results$Log_Loss,
+        names.arg = model_names,
+        col = c("deeppink", "lightsalmon",
+                "pink", "gold"),
+        border = NA,
+        main = "Multiclass Log Loss Comparison",
+        xlab = "Classification Model",
+        ylab = "Log Loss")
+
+dev.off()
+
+#save the final model comparison
+write.csv(final_results,
+          "results/final_model_comparison.csv",
+          row.names = FALSE)
+
+#save the confusion matrices
+write.csv(glm_evaluation$confusion$table,
+          "results/glm_test_confusion.csv")
+
+write.csv(rf_evaluation$confusion$table,
+          "results/rf_test_confusion.csv")
+
+write.csv(svm_evaluation$confusion$table,
+          "results/svm_test_confusion.csv")
+
+write.csv(dnn_evaluation$confusion$table,
+          "results/dnn_test_confusion.csv")
+
+#save the individual predictions
+final_predictions <- data.frame(
+  Actual = actual,
+  GLM = glm_test_pred,
+  RF = rf_test_pred,
+  SVM = svm_test_pred,
+  DNN = dnn_test_pred
+)
+
+write.csv(final_predictions,
+          "results/final_test_predictions.csv",
+          row.names = FALSE)
+
+print(final_results, digits = 4,
+      row.names = FALSE)
+
+glm_evaluation$confusion$table
+
+rf_evaluation$confusion$table
+
+svm_evaluation$confusion$table
+
+dnn_evaluation$confusion$table

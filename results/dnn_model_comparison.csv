@@ -1,0 +1,3 @@
+"Model","Epochs","Dropout","CV_Accuracy","CV_Macro_F1"
+"Initial DNN",30,0,70.6295570270852,63.3990470267303
+"Regularised DNN",15,0.3,73.1986644673408,64.2006009976026
