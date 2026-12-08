@@ -362,9 +362,497 @@ sum(is.na(test_scaled))
 sum(is.infinite(train_scaled))
 sum(is.infinite(test_scaled))
 
+# 9. Multinomial Logistic Regression
+
+library(nnet)
+
+set.seed(42)
+
+train_glm <- data.frame(target = train_y,
+                        train_scaled)
+
+test_glm <- data.frame(target = test_y,
+                       test_scaled)
+
+train_glm$target <- relevel(train_glm$target,
+                            ref = "Dropout")
+
+test_glm$target <- relevel(test_glm$target,
+                           ref = "Dropout")
+
+dim(train_glm)
+dim(test_glm)
+
+levels(train_glm$target)
+
+glm_matrix <- model.matrix(target ~ .,
+                           data = train_glm)
+
+ncol(glm_matrix)
+
+qr(glm_matrix)$rank
+
+ncol(glm_matrix) == qr(glm_matrix)$rank
+
+linear_combos <- caret::findLinearCombos(glm_matrix)
+
+linear_combos$linearCombos
+
+lapply(linear_combos$linearCombos,
+       function(x) colnames(glm_matrix)[x])
+
+remove_columns <- colnames(glm_matrix)[linear_combos$remove]
+
+remove_columns
+
+train_glm <- train_glm[, 
+                       !(names(train_glm) %in% remove_columns)]
+
+test_glm <- test_glm[, 
+                     !(names(test_glm) %in% remove_columns)]
+
+dim(train_glm)
+dim(test_glm)
+
+glm_matrix <- model.matrix(target ~ .,
+                           data = train_glm)
+
+ncol(glm_matrix)
+
+qr(glm_matrix)$rank
+
+ncol(glm_matrix) == qr(glm_matrix)$rank
+
+identical(names(train_glm), names(test_glm))
+
+glm_model <- multinom(target ~ .,
+                      data = train_glm,
+                      maxit = 2000,
+                      MaxNWts = 10000,
+                      trace = TRUE)
+
+glm_model$convergence
+
+summary(glm_model)
+
+dim(coef(glm_model))
+
+deviance(glm_model)
+
+AIC(glm_model)
+
+glm_summary <- summary(glm_model)
+
+range(coef(glm_model))
+
+max(abs(coef(glm_model)))
+
+range(glm_summary$standard.errors)
+
+all(is.finite(coef(glm_model)))
+
+all(is.finite(glm_summary$standard.errors))
+
+table(train_processed$application_mode,
+      train_processed$target)
+
+table(train_processed$mother_s_occupation,
+      train_processed$target)
+
+table(train_processed$father_s_occupation,
+      train_processed$target)
+
+table(train_processed$previous_qualification,
+      train_processed$target)
+which(abs(coef(glm_model)) > 5,
+      arr.ind = TRUE)
+
+which(glm_summary$standard.errors > 5,
+      arr.ind = TRUE)
+
+#fit regularised multinomial logistic regression
+set.seed(42)
+
+glm_ridge <- multinom(target ~ .,
+                      data = train_glm,
+                      decay = 0.1,
+                      maxit = 2000,
+                      MaxNWts = 10000,
+                      trace = TRUE)
+
+#check model convergence
+glm_ridge$convergence
+
+#check the coefficient dimensions
+dim(coef(glm_ridge))
+
+#check the range of estimated coefficients
+range(coef(glm_ridge))
+
+#check the largest absolute coefficient
+max(abs(coef(glm_ridge)))
+
+#check that all coefficients are finite
+all(is.finite(coef(glm_ridge)))
+
+#compare coefficient magnitudes
+coefficient_comparison <- data.frame(
+  Model = c("Unregularised", "Regularised"),
+  Min = c(min(coef(glm_model)),
+          min(coef(glm_ridge))),
+  Max = c(max(coef(glm_model)),
+          max(coef(glm_ridge))),
+  Max_Absolute = c(max(abs(coef(glm_model))),
+                   max(abs(coef(glm_ridge))))
+)
+
+round(coefficient_comparison[, -1], 4)
+
+coefficient_comparison
+
+#identify coefficients affected by separation
+problem_vars <- c("application_mode.Other",
+                  "mother_s_occupation.90",
+                  "father_s_occupation.90",
+                  "mother_s_occupation.191")
+
+#compare the enrolled coefficients
+rbind(
+  Unregularised = coef(glm_model)["Enrolled", problem_vars],
+  Regularised = coef(glm_ridge)["Enrolled", problem_vars]
+)
+glm_ridge$convergence
+
+dim(coef(glm_ridge))
+
+range(coef(glm_ridge))
+
+coefficient_comparison
+
+rbind(
+  Unregularised = coef(glm_model)["Enrolled", problem_vars],
+  Regularised = coef(glm_ridge)["Enrolled", problem_vars]
+)
+
+#five-fold cross-validation
+set.seed(42)
+
+#create stratified cross-validation folds
+cv_folds <- caret::createFolds(train_data$target,
+                               k = 5,
+                               list = TRUE)
+
+#check the number of observations in each fold
+sapply(cv_folds, length)
+
+#check the total number of observations
+sum(sapply(cv_folds, length))
+
+#define regularisation values
+decay_values <- c(0, 0.01, 0.1, 1, 10)
+
+#preprocessing function for cross-validation
+prepare_fold <- function(fold_train, fold_valid) {
+  
+  #identify categorical predictors
+  factor_names <- names(fold_train)[
+    sapply(fold_train, is.factor)
+  ]
+  
+  factor_names <- setdiff(factor_names, "target")
+  
+  #group rare categories using fold training data
+  for (variable in factor_names) {
+    
+    training_values <- as.character(fold_train[[variable]])
+    validation_values <- as.character(fold_valid[[variable]])
+    
+    counts <- table(training_values)
+    common_levels <- names(counts[counts >= 10])
+    
+    training_values[
+      !training_values %in% common_levels
+    ] <- "Other"
+    
+    validation_values[
+      !validation_values %in% common_levels
+    ] <- "Other"
+    
+    #handle previously unseen categories
+    if (!"Other" %in% training_values) {
+      validation_values[validation_values == "Other"] <-
+        names(which.max(counts))
+    }
+    
+    fold_train[[variable]] <- factor(training_values)
+    
+    fold_valid[[variable]] <- factor(
+      validation_values,
+      levels = levels(fold_train[[variable]])
+    )
+  }
+  
+  #remove constant predictors
+  constant_vars <- names(fold_train)[
+    sapply(fold_train, function(x) length(unique(x)) <= 1)
+  ]
+  
+  fold_train <- fold_train[
+    , !names(fold_train) %in% constant_vars
+  ]
+  
+  fold_valid <- fold_valid[
+    , !names(fold_valid) %in% constant_vars
+  ]
+  
+  #dummy variable encoding
+  encoder <- caret::dummyVars(target ~ .,
+                              data = fold_train,
+                              fullRank = TRUE)
+  
+  x_train <- predict(encoder, newdata = fold_train)
+  x_valid <- predict(encoder, newdata = fold_valid)
+  
+  #remove zero-variance columns
+  zero <- apply(x_train, 2, var) == 0
+  
+  x_train <- x_train[, !zero, drop = FALSE]
+  x_valid <- x_valid[, !zero, drop = FALSE]
+  
+  #standardisation using fold training statistics
+  means <- colMeans(x_train)
+  sds <- apply(x_train, 2, sd)
+  
+  x_train <- scale(x_train, center = means, scale = sds)
+  x_valid <- scale(x_valid, center = means, scale = sds)
+  
+  #prepare data frames
+  model_train <- data.frame(target = fold_train$target,
+                            x_train)
+  
+  model_valid <- data.frame(target = fold_valid$target,
+                            x_valid)
+  
+  #identify linear dependencies
+  design <- model.matrix(target ~ ., data = model_train)
+  
+  combos <- caret::findLinearCombos(design)
+  
+  redundant <- colnames(design)[combos$remove]
+  
+  #remove redundant columns
+  model_train <- model_train[
+    , !names(model_train) %in% redundant
+  ]
+  
+  model_valid <- model_valid[
+    , !names(model_valid) %in% redundant
+  ]
+  
+  #return the processed datasets
+  return(list(train = model_train,
+              valid = model_valid))
+}
+
+#store cross-validation results
+cv_results <- data.frame()
+
+#repeat the process for each fold
+for (i in seq_along(cv_folds)) {
+  
+  #create fold training and validation datasets
+  fold_train <- train_data[-cv_folds[[i]], ]
+  fold_valid <- train_data[cv_folds[[i]], ]
+  
+  #preprocess both datasets
+  processed <- prepare_fold(fold_train, fold_valid)
+  
+  #test each regularisation value
+  for (d in decay_values) {
+    
+    #fit multinomial logistic regression
+    model <- multinom(target ~ .,
+                      data = processed$train,
+                      decay = d,
+                      maxit = 2000,
+                      MaxNWts = 10000,
+                      trace = FALSE)
+    
+    #predict validation classes
+    predictions <- predict(model,
+                           newdata = processed$valid)
+    
+    #calculate validation accuracy
+    accuracy <- mean(
+      predictions == processed$valid$target
+    )
+    
+    #predict validation probabilities
+    probabilities <- predict(model,
+                             newdata = processed$valid,
+                             type = "probs")
+    
+    #extract probabilities of the true classes
+    true_columns <- match(processed$valid$target,
+                          colnames(probabilities))
+    
+    true_probs <- probabilities[
+      cbind(seq_len(nrow(probabilities)), true_columns)
+    ]
+    
+    #calculate multiclass log loss
+    log_loss <- -mean(log(pmax(true_probs, 1e-15)))
+    
+    #store results
+    cv_results <- rbind(
+      cv_results,
+      data.frame(Fold = i,
+                 Decay = d,
+                 Accuracy = accuracy,
+                 Log_Loss = log_loss,
+                 Convergence = model$convergence)
+    )
+    
+    #display progress
+    cat("Fold:", i,
+        "| Decay:", d,
+        "| Accuracy:", round(accuracy, 4),
+        "| Log loss:", round(log_loss, 4), "\n")
+  }
+}
+
+#display individual cross-validation results
+cv_results
+
+#check convergence across all models
+table(cv_results$Convergence)
+
+#calculate average validation performance
+cv_summary <- aggregate(
+  cbind(Accuracy, Log_Loss) ~ Decay,
+  data = cv_results,
+  FUN = mean
+)
+
+#convert accuracy to percentages
+cv_summary$Accuracy <- cv_summary$Accuracy * 100
+
+#display the summary
+cv_summary
+
+#identify the best regularisation value
+best_decay <- cv_summary$Decay[
+  which.min(cv_summary$Log_Loss)
+]
+
+best_decay
+
+cv_summary
+best_decay
+table(cv_results$Convergence)
+
+#plot cross-validation accuracy
+plot(seq_along(decay_values),
+     cv_summary$Accuracy,
+     type = "b",
+     pch = 19,
+     col = "deeppink",
+     lwd = 2,
+     xaxt = "n",
+     main = "Cross-Validation Accuracy",
+     xlab = "Decay Parameter",
+     ylab = "Mean Validation Accuracy (%)")
+
+axis(1,
+     at = seq_along(decay_values),
+     labels = decay_values)
+
+#highlight the optimal decay
+abline(v = which(decay_values == best_decay),
+       col = "lightsalmon",
+       lty = 2)
+
+#plot cross-validation log loss
+plot(seq_along(decay_values),
+     cv_summary$Log_Loss,
+     type = "b",
+     pch = 19,
+     col = "deeppink",
+     lwd = 2,
+     xaxt = "n",
+     main = "Cross-Validation Log Loss",
+     xlab = "Decay Parameter",
+     ylab = "Mean Validation Log Loss")
+
+axis(1,
+     at = seq_along(decay_values),
+     labels = decay_values)
+
+#highlight the optimal decay
+abline(v = which(decay_values == best_decay),
+       col = "lightsalmon",
+       lty = 2)
+
+#fit the final multinomial logistic regression model
+set.seed(42)
+
+glm_final <- multinom(target ~ .,
+                      data = train_glm,
+                      decay = best_decay,
+                      maxit = 2000,
+                      MaxNWts = 10000,
+                      trace = TRUE)
+
+#check convergence
+glm_final$convergence
+
+#check coefficient dimensions
+dim(coef(glm_final))
+
+#check the coefficient range
+range(coef(glm_final))
+
+#check the maximum absolute coefficient
+max(abs(coef(glm_final)))
+
+#check that all coefficients are finite
+all(is.finite(coef(glm_final)))
+
+#compare the three multinomial regression models
+glm_comparison <- data.frame(
+  Model = c("Unregularised",
+            "Initial Regularised",
+            "Selected Regularised"),
+  
+  Decay = c(0, 0.1, best_decay),
+  
+  Min_Coefficient = c(min(coef(glm_model)),
+                      min(coef(glm_ridge)),
+                      min(coef(glm_final))),
+  
+  Max_Coefficient = c(max(coef(glm_model)),
+                      max(coef(glm_ridge)),
+                      max(coef(glm_final))),
+  
+  Max_Absolute = c(max(abs(coef(glm_model))),
+                   max(abs(coef(glm_ridge))),
+                   max(abs(coef(glm_final))))
+)
+
+glm_comparison
 
 
+#save cross-validation results
+write.csv(cv_results,
+          "results/glm_cv_results.csv",
+          row.names = FALSE)
 
+#save cross-validation summary
+write.csv(cv_summary,
+          "results/glm_cv_summary.csv",
+          row.names = FALSE)
 
-
-
+#save coefficient comparison
+write.csv(glm_comparison,
+          "results/glm_coefficient_comparison.csv",
+          row.names = FALSE)
