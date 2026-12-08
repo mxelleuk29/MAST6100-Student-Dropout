@@ -1,42 +1,45 @@
-# 1. setup
+# Predicting Student Dropout and Academic Success
+# MAST6100 - Machine Learning and Deep Learning
+
+# 1. Setup 
+# Load the packages needed for the analysis and create the output folders.
 library(readxl)
 
+#create output folders if they do not already exist
+dir.create("results", showWarnings = FALSE)
+dir.create("plots", showWarnings = FALSE)
 
 set.seed(42)
 
-# 2. data importation
+# 2. Data Import 
+# Read the student dataset from the project data folder.
 
 student_data <- read_excel("data/student_dropout.xlsx")
 
-View(student_data)
+stopifnot(nrow(student_data) > 0)
 
-# 3. initial data inspection
+# 3. Initial Data Inspection
+# Check the dataset size, variable types, missing values, duplicates and outcome distribution.
 
 dim(student_data)
 
 names(student_data)
 
 str(student_data)
-
 head(student_data)
-
 summary(student_data)
-
 sum(is.na(student_data))
 
 colSums(is.na(student_data))
 
 sum(duplicated(student_data))
-
 table(student_data$target)
-
 round(prop.table(table(student_data$target))* 100, 2)
 
-dim(student_data)
+# 4. Data Cleaning
+# Remove the duplicate course code and second-semester variables to focus on first-semester information.
 
-# 4.data cleaning
-
-#check the name and that they correspond 
+#check that course codes and names have a one-to-one correspondence
 
 length(unique(student_data$course))
 length(unique(student_data$course_name))
@@ -57,8 +60,8 @@ student_clean <- student_data[,
 dim(student_clean)
 names(student_clean)
 
-# 5. variables 
-# Identify the categories 
+# 5. Variable Types
+# Convert categorical predictors and the outcome into factors so that R treats them as categories.
 
 categorical_vars <- c("course_name",
                       "gender",
@@ -79,20 +82,18 @@ categorical_vars <- c("course_name",
                       "international",
                       "target")
 
-# convert the into factors
+#convert categorical variables into factors
 
 student_clean[categorical_vars]<-
   lapply(student_clean[categorical_vars], as.factor)
 
 str(student_clean)
-
 levels(student_clean$target)
-
 sum(sapply(student_clean, is.factor))
-
 sum(sapply(student_clean, is.numeric))
 
-# 6. exploratory analysis
+# 6. Exploratory Data Analysis 
+# Explore the outcome distribution and relationships between selected predictors and student outcomes.
 
 class_colour <- c("deeppink", "lightsalmon", "pink")
 
@@ -102,51 +103,57 @@ target_counts
 target_percentage <- prop.table(target_counts) * 100
 round(target_percentage, 2)
 
+png("plots/outcome_distribution.png", width = 1800, height = 1200, res = 180)
 barplot(target_counts,
         col = class_colour,
-        main = "Distribution of Students Outcomes",
+        main = "Distribution of Student Outcomes",
         xlab = "Student Outcomes",
         ylab = "Number of Students",
         ylim = c(0, 2500))
+dev.off()
 
-# summary of age by student 
+#summarise age by student outcome
 
-tapply(student_clean$age_at_enrollment, 
+tapply(student_clean$age_at_enrollment,
        student_clean$target,
        summary)
 
+png("plots/age_by_outcome.png", width = 1800, height = 1200, res = 180)
 boxplot(age_at_enrollment ~ target,
         data = student_clean,
         col = class_colour,
         main = "Age at Enrolment by Student Outcomes",
         xlab = "Student Outcomes",
         ylab = "Age at Enrolment")
+dev.off()
 
 #summary of first-semester grades
 tapply(student_clean$sem1_grade,
        student_clean$target,
        summary)
 
-
+png("plots/first_semester_grades.png", width = 1800, height = 1200, res = 180)
 boxplot(sem1_grade ~ target,
         data = student_clean,
         col = class_colour,
         main = "First-Semester Grades by Student Outcome",
         xlab = "Student Outcome",
         ylab = "First-Semester Grade")
+dev.off()
 
 #summary of approved curricular units
 tapply(student_clean$sem1_approved,
        student_clean$target,
        summary)
 
-
+png("plots/first_semester_approved_units.png", width = 1800, height = 1200, res = 180)
 boxplot(sem1_approved ~ target,
         data = student_clean,
         col = class_colour,
         main = "First-Semester Approved Units by Outcome",
         xlab = "Student Outcome",
         ylab = "Number of Approved Units")
+dev.off()
 
 #contingency table for tuition fee status
 tuition_table <- table(student_clean$target,
@@ -159,6 +166,7 @@ tuition_prop <- prop.table(tuition_table, margin = 2) * 100
 round(tuition_prop, 2)
 
 #stacked barplot of tuition fee status
+png("plots/tuition_fee_status.png", width = 1800, height = 1200, res = 180)
 barplot(tuition_prop,
         col = class_colour,
         main = "Student Outcome by Tuition Fee Status",
@@ -168,9 +176,10 @@ barplot(tuition_prop,
         legend.text = rownames(tuition_prop),
         args.legend = list(x = "topright"),
         ylim = c(0, 125))
+dev.off()
 
-# 7. Training and Testing Split
-
+# 7. Training and Testing Split 
+# Use a stratified 80/20 split to preserve the class proportions. Reserve the test set for final evaluation.
 
 library(caret)
 
@@ -180,47 +189,34 @@ train_index <- createDataPartition(student_clean$target,
                                    p = 0.8,
                                    list = FALSE)
 
-
 train_data <- student_clean[train_index, ]
-
 
 test_data <- student_clean[-train_index, ]
 
-
 dim(train_data)
 dim(test_data)
-
-
 round(nrow(train_data) / nrow(student_clean) * 100, 2)
 round(nrow(test_data) / nrow(student_clean) * 100, 2)
-
-
 table(train_data$target)
 round(prop.table(table(train_data$target)) * 100, 2)
-
-
 table(test_data$target)
 round(prop.table(table(test_data$target)) * 100, 2)
-
-
 nrow(train_data) + nrow(test_data)
-
 
 test_index <- setdiff(seq_len(nrow(student_clean)), train_index)
 
 length(intersect(train_index, test_index))
-
+stopifnot(length(intersect(train_index, test_index)) == 0)
 
 original_prop <- prop.table(table(student_clean$target)) * 100
 train_prop <- prop.table(table(train_data$target)) * 100
 test_prop <- prop.table(table(test_data$target)) * 100
 
-
 split_comparison <- cbind(original_prop,
                           train_prop,
                           test_prop)
 
-
+png("plots/class_split_comparison.png", width = 1800, height = 1200, res = 180)
 barplot(split_comparison,
         beside = TRUE,
         col = class_colour,
@@ -231,16 +227,16 @@ barplot(split_comparison,
         ylim = c(0, 65),
         legend.text = rownames(split_comparison),
         args.legend = list(x = "topright", cex = 0.8))
+dev.off()
 
-
-# 8. Data Preprocessing
-
+# 8. Data Preprocessing 
+# Group rare categories, encode factors and standardise predictors using training data only.
 
 factor_vars <- names(train_data)[sapply(train_data, is.factor)]
 
-
 factor_vars <- setdiff(factor_vars, "target")
 
+#group categories with fewer than 10 training observations into Other
 category_counts <- lapply(train_data[factor_vars], table)
 
 category_counts
@@ -282,13 +278,13 @@ levels_comparison <- data.frame(
   After = sapply(train_processed[factor_vars], nlevels)
 )
 
-levels_comparison$Reduction <- 
+levels_comparison$Reduction <-
   levels_comparison$Before - levels_comparison$After
 
-levels_comparison
-
+print(levels_comparison)
 sum(is.na(train_processed))
 sum(is.na(test_processed))
+stopifnot(!anyNA(train_processed), !anyNA(test_processed))
 
 lapply(train_processed[factor_vars], table)
 
@@ -297,20 +293,16 @@ all(sapply(factor_vars, function(x) {
             levels(test_processed[[x]]))
 }))
 
-levels_comparison
-
-sum(is.na(train_processed))
-sum(is.na(test_processed))
-
+#convert categorical predictors into numerical dummy variables
 dummy_model <- dummyVars(target ~ .,
                          data = train_processed,
                          fullRank = TRUE)
 
-train_x <- predict(dummy_model,
-                   newdata = train_processed)
+train_x <- stats::predict(dummy_model,
+                          newdata = train_processed)
 
-test_x <- predict(dummy_model,
-                  newdata = test_processed)
+test_x <- stats::predict(dummy_model,
+                         newdata = test_processed)
 
 train_y <- train_processed$target
 test_y <- test_processed$target
@@ -322,9 +314,9 @@ colnames(train_x)
 
 sum(is.na(train_x))
 sum(is.na(test_x))
-
 identical(colnames(train_x), colnames(test_x))
 
+#identify and remove predictors with no variation
 zero_var <- apply(train_x, 2, var) == 0
 
 names(zero_var)[zero_var]
@@ -337,6 +329,7 @@ test_x <- test_x[, !zero_var, drop = FALSE]
 dim(train_x)
 dim(test_x)
 
+#calculate scaling values from the training data only
 train_means <- colMeans(train_x)
 
 train_sds <- apply(train_x, 2, sd)
@@ -351,18 +344,16 @@ test_scaled <- scale(test_x,
 
 dim(train_scaled)
 dim(test_scaled)
-
 range(round(colMeans(train_scaled), 8))
-
 range(round(apply(train_scaled, 2, sd), 8))
-
 sum(is.na(train_scaled))
 sum(is.na(test_scaled))
-
 sum(is.infinite(train_scaled))
 sum(is.infinite(test_scaled))
+stopifnot(all(is.finite(train_scaled)), all(is.finite(test_scaled)))
 
 # 9. Multinomial Logistic Regression
+# Fit a baseline GLM, investigate unstable coefficients and select an L2 penalty through cross-validation.
 
 library(nnet)
 
@@ -382,9 +373,9 @@ test_glm$target <- relevel(test_glm$target,
 
 dim(train_glm)
 dim(test_glm)
-
 levels(train_glm$target)
 
+#check for exact linear dependencies among the encoded predictors
 glm_matrix <- model.matrix(target ~ .,
                            data = train_glm)
 
@@ -405,10 +396,10 @@ remove_columns <- colnames(glm_matrix)[linear_combos$remove]
 
 remove_columns
 
-train_glm <- train_glm[, 
+train_glm <- train_glm[,
                        !(names(train_glm) %in% remove_columns)]
 
-test_glm <- test_glm[, 
+test_glm <- test_glm[,
                      !(names(test_glm) %in% remove_columns)]
 
 dim(train_glm)
@@ -422,9 +413,11 @@ ncol(glm_matrix)
 qr(glm_matrix)$rank
 
 ncol(glm_matrix) == qr(glm_matrix)$rank
+stopifnot(ncol(glm_matrix) == qr(glm_matrix)$rank)
 
 identical(names(train_glm), names(test_glm))
 
+#fit the unregularised model as a baseline
 glm_model <- multinom(target ~ .,
                       data = train_glm,
                       maxit = 2000,
@@ -432,15 +425,13 @@ glm_model <- multinom(target ~ .,
                       trace = TRUE)
 
 glm_model$convergence
-
-summary(glm_model)
-
 dim(coef(glm_model))
 
 deviance(glm_model)
 
 AIC(glm_model)
 
+#inspect coefficients and standard errors for signs of separation
 glm_summary <- summary(glm_model)
 
 range(coef(glm_model))
@@ -448,11 +439,8 @@ range(coef(glm_model))
 max(abs(coef(glm_model)))
 
 range(glm_summary$standard.errors)
-
 all(is.finite(coef(glm_model)))
-
 all(is.finite(glm_summary$standard.errors))
-
 table(train_processed$application_mode,
       train_processed$target)
 
@@ -507,8 +495,7 @@ coefficient_comparison <- data.frame(
 )
 
 round(coefficient_comparison[, -1], 4)
-
-coefficient_comparison
+print(coefficient_comparison)
 
 #identify coefficients affected by separation
 problem_vars <- c("application_mode.Other",
@@ -521,20 +508,8 @@ rbind(
   Unregularised = coef(glm_model)["Enrolled", problem_vars],
   Regularised = coef(glm_ridge)["Enrolled", problem_vars]
 )
-glm_ridge$convergence
 
-dim(coef(glm_ridge))
-
-range(coef(glm_ridge))
-
-coefficient_comparison
-
-rbind(
-  Unregularised = coef(glm_model)["Enrolled", problem_vars],
-  Regularised = coef(glm_ridge)["Enrolled", problem_vars]
-)
-
-#five-fold cross-validation
+#use the same five stratified folds for all four models
 set.seed(42)
 
 #create stratified cross-validation folds
@@ -551,7 +526,7 @@ sum(sapply(cv_folds, length))
 #define regularisation values
 decay_values <- c(0, 0.01, 0.1, 1, 10)
 
-#preprocessing function for cross-validation
+#repeat preprocessing within each fold to avoid validation data leakage
 prepare_fold <- function(fold_train, fold_valid) {
   
   #identify categorical predictors
@@ -610,8 +585,8 @@ prepare_fold <- function(fold_train, fold_valid) {
                               data = fold_train,
                               fullRank = TRUE)
   
-  x_train <- predict(encoder, newdata = fold_train)
-  x_valid <- predict(encoder, newdata = fold_valid)
+  x_train <- stats::predict(encoder, newdata = fold_train)
+  x_valid <- stats::predict(encoder, newdata = fold_valid)
   
   #remove zero-variance columns
   zero <- apply(x_train, 2, var) == 0
@@ -679,8 +654,8 @@ for (i in seq_along(cv_folds)) {
                       trace = FALSE)
     
     #predict validation classes
-    predictions <- predict(model,
-                           newdata = processed$valid)
+    predictions <- stats::predict(model,
+                                  newdata = processed$valid)
     
     #calculate validation accuracy
     accuracy <- mean(
@@ -688,9 +663,9 @@ for (i in seq_along(cv_folds)) {
     )
     
     #predict validation probabilities
-    probabilities <- predict(model,
-                             newdata = processed$valid,
-                             type = "probs")
+    probabilities <- stats::predict(model,
+                                    newdata = processed$valid,
+                                    type = "probs")
     
     #extract probabilities of the true classes
     true_columns <- match(processed$valid$target,
@@ -726,6 +701,7 @@ cv_results
 
 #check convergence across all models
 table(cv_results$Convergence)
+stopifnot(all(cv_results$Convergence == 0))
 
 #calculate average validation performance
 cv_summary <- aggregate(
@@ -738,7 +714,7 @@ cv_summary <- aggregate(
 cv_summary$Accuracy <- cv_summary$Accuracy * 100
 
 #display the summary
-cv_summary
+print(cv_summary)
 
 #identify the best regularisation value
 best_decay <- cv_summary$Decay[
@@ -747,11 +723,8 @@ best_decay <- cv_summary$Decay[
 
 best_decay
 
-cv_summary
-best_decay
-table(cv_results$Convergence)
-
 #plot cross-validation accuracy
+png("plots/glm_cv_accuracy.png", width = 1800, height = 1200, res = 180)
 plot(seq_along(decay_values),
      cv_summary$Accuracy,
      type = "b",
@@ -771,8 +744,10 @@ axis(1,
 abline(v = which(decay_values == best_decay),
        col = "lightsalmon",
        lty = 2)
+dev.off()
 
 #plot cross-validation log loss
+png("plots/glm_cv_log_loss.png", width = 1800, height = 1200, res = 180)
 plot(seq_along(decay_values),
      cv_summary$Log_Loss,
      type = "b",
@@ -792,6 +767,7 @@ axis(1,
 abline(v = which(decay_values == best_decay),
        col = "lightsalmon",
        lty = 2)
+dev.off()
 
 #fit the final multinomial logistic regression model
 set.seed(42)
@@ -823,23 +799,23 @@ glm_comparison <- data.frame(
   Model = c("Unregularised",
             "Initial Regularised",
             "Selected Regularised"),
-
+  
   Decay = c(0, 0.1, best_decay),
-
+  
   Min_Coefficient = c(min(coef(glm_model)),
                       min(coef(glm_ridge)),
                       min(coef(glm_final))),
-
+  
   Max_Coefficient = c(max(coef(glm_model)),
                       max(coef(glm_ridge)),
                       max(coef(glm_final))),
-
+  
   Max_Absolute = c(max(abs(coef(glm_model))),
                    max(abs(coef(glm_ridge))),
                    max(abs(coef(glm_final))))
 )
 
-glm_comparison
+print(glm_comparison)
 
 #save cross-validation results
 write.csv(cv_results,
@@ -856,15 +832,8 @@ write.csv(glm_comparison,
           "results/glm_coefficient_comparison.csv",
           row.names = FALSE)
 
-glm_final$convergence
-
-dim(coef(glm_final))
-
-range(coef(glm_final))
-
-glm_comparison
-
-# 10. Random Forest
+# 10. Random Forest 
+# Fit a forest of decision trees and tune the number of predictors considered at each split.
 
 #load required package
 library(randomForest)
@@ -894,6 +863,7 @@ tail(rf_model$err.rate, 1)
 rf_model$confusion
 
 #plot the out-of-bag error
+png("plots/rf_oob_error.png", width = 1800, height = 1200, res = 180)
 plot(rf_model,
      col = c("black", "deeppink", "lightsalmon", "pink"),
      lwd = 2,
@@ -907,33 +877,12 @@ legend("topright",
                "lightsalmon", "pink"),
        lty = 1,
        cex = 0.8)
+dev.off()
 
 #extract variable importance
 rf_importance <- importance(rf_model)
 
 rf_importance
-
-#adjust the plot margins
-par(mar = c(5, 15, 4, 2))
-
-#plot the 15 most important predictors
-varImpPlot(rf_model,
-           n.var = 15,
-           type = 1,
-           col = "deeppink",
-           cex = 0.7,
-           main = "Random Forest Variable Importance")
-
-#reset the plot margins
-par(mar = c(5, 4, 4, 2) + 0.1)
-
-default_mtry
-
-print(rf_model)
-
-tail(rf_model$err.rate, 1)
-
-rf_model$confusion
 
 #random forest hyperparameter tuning
 set.seed(42)
@@ -967,7 +916,7 @@ for (i in seq_along(cv_folds)) {
     )
     
     #predict validation classes
-    predictions <- predict(
+    predictions <- stats::predict(
       model,
       newdata = processed$valid
     )
@@ -1036,6 +985,7 @@ best_mtry <- rf_cv_summary$Mtry[
 best_mtry
 
 #plot cross-validation accuracy and macro f1-score
+png("plots/rf_hyperparameter_tuning.png", width = 1800, height = 1200, res = 180)
 plot(rf_cv_summary$Mtry,
      rf_cv_summary$Accuracy,
      type = "b",
@@ -1068,9 +1018,7 @@ legend("bottomright",
        lty = 1,
        pch = 19,
        cex = 0.8)
-round(rf_cv_summary, 2)
-
-best_mtry
+dev.off()
 
 #fit the final random forest model
 set.seed(42)
@@ -1109,14 +1057,14 @@ rf_comparison <- data.frame(
 )
 
 #calculate out-of-bag accuracy
-rf_comparison$OOB_Accuracy <- 
+rf_comparison$OOB_Accuracy <-
   (1 - rf_comparison$OOB_Error) * 100
 
 #convert error rates to percentages
 rf_comparison$OOB_Error <- rf_comparison$OOB_Error * 100
 
 #display the model comparison
-rf_comparison
+print(rf_comparison)
 
 #extract final variable importance
 rf_final_importance <- importance(rf_final, type = 1)
@@ -1148,7 +1096,7 @@ barplot(rev(top_final_importance),
 dev.off()
 
 #display the most important predictors
-top_final_importance
+print(top_final_importance)
 
 #save cross-validation results
 write.csv(rf_cv_results,
@@ -1169,15 +1117,8 @@ write.csv(rf_comparison,
 write.csv(rf_final_importance,
           "results/rf_variable_importance.csv")
 
-print(rf_final)
-
-rf_comparison
-
-rf_final$confusion
-
-top_final_importance
-
-# 11. Support Vector Machine 
+# 11. Support Vector Machine
+# Fit a radial kernel SVM and select cost and gamma using validation Macro F1.
 
 #load required package
 library(e1071)
@@ -1213,8 +1154,8 @@ svm_model$nSV
 svm_model$levels
 
 #predict the training outcomes
-svm_train_pred <- predict(svm_model,
-                          newdata = train_glm)
+svm_train_pred <- stats::predict(svm_model,
+                                 newdata = train_glm)
 
 #calculate the training confusion matrix
 svm_train_cm <- caret::confusionMatrix(
@@ -1236,20 +1177,6 @@ svm_train_accuracy * 100
 svm_train_macro_f1 <- mean(
   svm_train_cm$byClass[, "F1"]
 )
-
-svm_train_macro_f1 * 100
-
-default_gamma
-
-summary(svm_model)
-
-svm_model$tot.nSV
-
-svm_model$nSV
-
-svm_train_cm
-
-svm_train_accuracy * 100
 
 svm_train_macro_f1 * 100
 
@@ -1301,7 +1228,7 @@ for (i in seq_along(cv_folds)) {
     )
     
     #predict validation classes
-    predictions <- predict(
+    predictions <- stats::predict(
       model,
       newdata = processed$valid
     )
@@ -1379,43 +1306,7 @@ round(svm_cv_summary, 4)
 #identify the best hyperparameter combination
 best_svm <- svm_cv_summary[1, ]
 
-best_svm
-
-#extract the selected hyperparameters
-best_cost <- best_svm$Cost
-best_gamma <- best_svm$Gamma
-
-best_cost
-best_gamma
-
-#check that all 45 models were evaluated
-nrow(svm_cv_results)#summarise cross-validation results
-svm_cv_summary <- aggregate(
-  cbind(Accuracy,
-        Macro_F1,
-        Dropout_Recall,
-        Enrolled_Recall,
-        Graduate_Recall) ~ Cost + Gamma,
-  data = svm_cv_results,
-  FUN = mean
-)
-
-#convert performance metrics to percentages
-svm_cv_summary[, -(1:2)] <-
-  svm_cv_summary[, -(1:2)] * 100
-
-#sort the results by macro f1-score
-svm_cv_summary <- svm_cv_summary[
-  order(svm_cv_summary$Macro_F1,
-        decreasing = TRUE), ]
-
-#display the results
-round(svm_cv_summary, 4)
-
-#identify the best hyperparameter combination
-best_svm <- svm_cv_summary[1, ]
-
-best_svm
+print(best_svm)
 
 #extract the selected hyperparameters
 best_cost <- best_svm$Cost
@@ -1444,16 +1335,6 @@ barplot(svm_f1_matrix,
         legend.text = paste("Cost =", cost_values),
         args.legend = list(x = "topright",
                            cex = 0.8))
-
-round(svm_cv_summary, 4)
-
-best_svm
-
-best_cost
-
-best_gamma
-
-nrow(svm_cv_results)
 
 #fit the final svm model
 set.seed(42)
@@ -1484,7 +1365,7 @@ svm_final$cost
 svm_final$gamma
 
 #predict the training outcomes
-svm_final_train_pred <- predict(
+svm_final_train_pred <- stats::predict(
   svm_final,
   newdata = train_glm
 )
@@ -1535,7 +1416,7 @@ svm_comparison <- data.frame(
 )
 
 #display the model comparison
-svm_comparison
+print(svm_comparison)
 
 #save the svm hyperparameter tuning plot
 png("plots/svm_hyperparameter_tuning.png",
@@ -1570,20 +1451,16 @@ write.csv(svm_cv_summary,
 write.csv(svm_comparison,
           "results/svm_model_comparison.csv",
           row.names = FALSE)
-summary(svm_final)
 
-svm_final$tot.nSV
+# 12. Deep Neural Network 
+# Compare two hidden-layer architectures, investigate overfitting and test dropout regularisation.
 
-svm_final_train_cm
+#select the Python environment before loading keras
+library(reticulate)
+use_virtualenv(Sys.getenv("STUDENT_DNN_ENV", unset = "student-dnn"),
+               required = TRUE)
 
-svm_comparison
-
-library(keras3)
-use_backend("tensorflow")
-
-# 12. Deep Neural Network
-
-#load required package
+#load keras after selecting the Python environment
 library(keras3)
 
 #select tensorflow backend
@@ -1625,36 +1502,6 @@ head(dnn_train_y)
 #check that each observation belongs to one class
 all(rowSums(dnn_train_y) == 1)
 
-#prepare the training predictors
-dnn_train_x <- as.matrix(train_glm[, -1])
-
-#identify the outcome classes
-dnn_classes <- levels(train_glm$target)
-
-dnn_classes
-
-#convert class labels to numerical values
-dnn_train_labels <- as.integer(train_glm$target) - 1
-
-table(dnn_train_labels)
-
-#one-hot encode the response variable
-dnn_train_y <- to_categorical(
-  dnn_train_labels,
-  num_classes = 3
-)
-
-#check the dimensions
-dim(dnn_train_x)
-dim(dnn_train_y)
-
-#check the encoded response
-head(dnn_train_y)
-
-#check that each observation belongs to one class
-all(rowSums(dnn_train_y) == 1)
-
-
 #construct the deep neural network
 dnn_model <- keras_model_sequential(
   input_shape = c(ncol(dnn_train_x))
@@ -1677,19 +1524,6 @@ dnn_model |> compile(
   loss = "categorical_crossentropy",
   metrics = c("accuracy")
 )
-
-dnn_classes
-
-table(dnn_train_labels)
-
-dim(dnn_train_x)
-
-dim(dnn_train_y)
-
-head(dnn_train_y)
-
-summary(dnn_model)
-
 
 #create a function to construct and compile the neural network
 build_dnn <- function(input_size, hidden1, hidden2) {
@@ -1854,7 +1688,7 @@ round(dnn_cv_summary, 2)
 best_dnn <- dnn_cv_summary[
   which.max(dnn_cv_summary$Macro_F1), ]
 
-best_dnn
+print(best_dnn)
 
 #check the number of completed model fits
 nrow(dnn_cv_results)
@@ -1875,12 +1709,13 @@ training_loss <- selected_history$metrics$loss
 validation_loss <- selected_history$metrics$val_loss
 
 #plot the learning curves
+png("plots/dnn_initial_learning_curves.png", width = 1800, height = 1200, res = 180)
 plot(training_loss,
      type = "l",
      col = "deeppink",
      lwd = 2,
      ylim = range(c(training_loss, validation_loss)),
-     main = "Neural Network Learning Curves",
+     main = "Initial DNN Learning Curves (Fold 1)",
      xlab = "Epoch",
      ylab = "Categorical Cross-Entropy")
 
@@ -1894,7 +1729,8 @@ legend("topright",
        lty = 1,
        lwd = 2,
        cex = 0.8)
-#fit the final deep neural network
+dev.off()
+#fit the initial neural network using the selected architecture
 keras3::set_random_seed(42)
 
 dnn_final <- build_dnn(
@@ -1952,6 +1788,9 @@ dnn_train_macro_f1 <- mean(dnn_f1)
 
 dnn_train_macro_f1 * 100
 
+dnn_initial_train_accuracy <- dnn_train_accuracy
+dnn_initial_train_macro_f1 <- dnn_train_macro_f1
+
 #save cross-validation results
 write.csv(dnn_cv_results,
           "results/dnn_cv_results.csv",
@@ -1961,7 +1800,7 @@ write.csv(dnn_cv_summary,
           "results/dnn_cv_summary.csv",
           row.names = FALSE)
 
-#check for identical predictor records across datasets
+#check whether any original predictor records appear in both sets
 predictor_names <- setdiff(names(train_data), "target")
 
 train_keys <- do.call(
@@ -1975,18 +1814,9 @@ test_keys <- do.call(
 )
 
 sum(test_keys %in% train_keys)
+stopifnot(sum(test_keys %in% train_keys) == 0)
 
-round(dnn_cv_summary, 2)
-
-best_dnn
-
-dnn_train_accuracy * 100
-
-dnn_train_macro_f1 * 100
-
-sum(test_keys %in% train_keys)
-
-#create a regularised neural network
+#add dropout to reduce overfitting and use fewer training epochs
 build_regularised_dnn <- function(input_size) {
   
   model <- keras_model_sequential(
@@ -2112,12 +1942,12 @@ dnn_comparison <- data.frame(
   Epochs = c(30, 15),
   Dropout = c(0, 0.3),
   CV_Accuracy = c(best_dnn$Accuracy,
-                  dnn_reg_summary["Accuracy"]),
+                  unname(dnn_reg_summary["Accuracy"])),
   CV_Macro_F1 = c(best_dnn$Macro_F1,
-                  dnn_reg_summary["Macro_F1"])
+                  unname(dnn_reg_summary["Macro_F1"]))
 )
 
-dnn_comparison
+print(dnn_comparison)
 
 #select the final neural network configuration
 keras3::set_random_seed(42)
@@ -2153,7 +1983,7 @@ dnn_final_history <- dnn_final |> fit(
 )
 
 #display the selected configuration
-selected_dnn
+print(selected_dnn)
 final_epochs
 
 #calculate final training performance
@@ -2180,6 +2010,12 @@ dnn_train_accuracy <- mean(
 
 dnn_train_accuracy * 100
 
+#calculate macro f1 for the selected network rather than the initial network
+dnn_f1 <- dnn_train_cm$byClass[, "F1"]
+dnn_f1[is.na(dnn_f1)] <- 0
+dnn_train_macro_f1 <- mean(dnn_f1)
+dnn_train_macro_f1 * 100
+
 #save regularised neural network results
 write.csv(dnn_reg_cv,
           "results/dnn_regularised_cv.csv",
@@ -2190,13 +2026,24 @@ write.csv(dnn_comparison,
           "results/dnn_model_comparison.csv",
           row.names = FALSE)
 
-dnn_comparison
+#save the regularised network learning curves for the first validation fold
+reg_history <- dnn_reg_histories[[1]]
+reg_training_loss <- reg_history$metrics$loss
+reg_validation_loss <- reg_history$metrics$val_loss
 
-selected_dnn
+png("plots/dnn_regularised_learning_curves.png", width = 1800,
+    height = 1200, res = 180)
+plot(reg_training_loss, type = "l", col = "deeppink", lwd = 2,
+     ylim = range(c(reg_training_loss, reg_validation_loss)),
+     main = "Regularised DNN Learning Curves (Fold 1)",
+     xlab = "Epoch", ylab = "Categorical Cross-Entropy")
+lines(reg_validation_loss, col = "lightsalmon", lwd = 2)
+legend("topright", legend = c("Training Loss", "Validation Loss"),
+       col = c("deeppink", "lightsalmon"), lty = 1, lwd = 2, cex = 0.8)
+dev.off()
 
-dnn_train_accuracy * 100
-
-# 13. Final Model Evaluation 
+# 13. Final Model Evaluation
+# Evaluate all four selected models on the same held-out test observations using common metrics.
 
 #identify the actual test outcomes
 actual <- test_glm$target
@@ -2211,36 +2058,36 @@ table(actual)
 stopifnot(identical(names(train_glm), names(test_glm)))
 
 #multinomial logistic regression predictions
-glm_test_pred <- predict(
+glm_test_pred <- stats::predict(
   glm_final,
   newdata = test_glm
 )
 
-glm_test_probs <- predict(
+glm_test_probs <- stats::predict(
   glm_final,
   newdata = test_glm,
   type = "probs"
 )
 
 #random forest predictions
-rf_test_pred <- predict(
+rf_test_pred <- stats::predict(
   rf_final,
   newdata = test_glm
 )
 
-rf_test_probs <- predict(
+rf_test_probs <- stats::predict(
   rf_final,
   newdata = test_glm,
   type = "prob"
 )
 
 #support vector machine predictions
-svm_test_pred <- predict(
+svm_test_pred <- stats::predict(
   svm_final,
   newdata = test_glm
 )
 
-svm_probability_pred <- predict(
+svm_probability_pred <- stats::predict(
   svm_final,
   newdata = test_glm,
   probability = TRUE
@@ -2437,8 +2284,8 @@ svm_evaluation$confusion$table
 #display the deep neural network confusion matrix
 dnn_evaluation$confusion$table
 
-
 # 14. Final Model Comparison 
+# Save comparison plots, confusion matrices and prediction results for the report.
 
 #define short model names
 model_names <- c("GLM", "RF", "SVM", "DNN")
@@ -2470,35 +2317,6 @@ barplot(performance_matrix,
         ylab = "Performance (%)",
         legend.text = c("Accuracy", "Macro Precision",
                         "Macro Recall", "Macro F1"),
-        args.legend = list(x = "topright",
-                           cex = 0.8))
-
-dev.off()
-
-#create a matrix of class-specific recall
-recall_matrix <- rbind(
-  final_results$Dropout_Recall,
-  final_results$Enrolled_Recall,
-  final_results$Graduate_Recall
-)
-
-colnames(recall_matrix) <- model_names
-
-#save the class-specific performance graph
-png("plots/final_class_recall.png",
-    width = 2000,
-    height = 1200,
-    res = 180)
-
-barplot(recall_matrix,
-        beside = TRUE,
-        col = c("deeppink", "lightsalmon", "pink"),
-        border = NA,
-        ylim = c(0, 115),
-        main = "Class-Specific Recall by Model",
-        xlab = "Classification Model",
-        ylab = "Recall (%)",
-        legend.text = c("Dropout", "Enrolled", "Graduate"),
         args.legend = list(x = "topright",
                            cex = 0.8))
 
@@ -2581,13 +2399,8 @@ write.csv(final_predictions,
           "results/final_test_predictions.csv",
           row.names = FALSE)
 
-print(final_results, digits = 4,
-      row.names = FALSE)
-
-glm_evaluation$confusion$table
-
-rf_evaluation$confusion$table
-
-svm_evaluation$confusion$table
-
-dnn_evaluation$confusion$table
+# 15. Reproducibility 
+# Record the software versions used so that the analysis can be reproduced.
+writeLines(capture.output(sessionInfo()), "results/r_session_info.txt")
+writeLines(capture.output(reticulate::py_config()), "results/python_config.txt")
+print(final_results, digits = 4, row.names = FALSE)
