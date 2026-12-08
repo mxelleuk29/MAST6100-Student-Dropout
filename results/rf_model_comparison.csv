@@ -1,0 +1,3 @@
+"Model","Mtry","Trees","OOB_Error","OOB_Accuracy"
+"Initial Random Forest",10,300,25.2471053374753,74.7528946625247
+"Final Random Forest",20,300,25.6142332674386,74.3857667325614

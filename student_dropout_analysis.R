@@ -823,24 +823,23 @@ glm_comparison <- data.frame(
   Model = c("Unregularised",
             "Initial Regularised",
             "Selected Regularised"),
-  
+
   Decay = c(0, 0.1, best_decay),
-  
+
   Min_Coefficient = c(min(coef(glm_model)),
                       min(coef(glm_ridge)),
                       min(coef(glm_final))),
-  
+
   Max_Coefficient = c(max(coef(glm_model)),
                       max(coef(glm_ridge)),
                       max(coef(glm_final))),
-  
+
   Max_Absolute = c(max(abs(coef(glm_model))),
                    max(abs(coef(glm_ridge))),
                    max(abs(coef(glm_final))))
 )
 
 glm_comparison
-
 
 #save cross-validation results
 write.csv(cv_results,
@@ -856,3 +855,316 @@ write.csv(cv_summary,
 write.csv(glm_comparison,
           "results/glm_coefficient_comparison.csv",
           row.names = FALSE)
+
+glm_final$convergence
+
+dim(coef(glm_final))
+
+range(coef(glm_final))
+
+glm_comparison
+
+# 10. Random Forest
+
+#load required package
+library(randomForest)
+
+#set seed for reproducibility
+set.seed(42)
+
+#calculate the default mtry value
+default_mtry <- floor(sqrt(ncol(train_glm) - 1))
+
+default_mtry
+
+#fit the initial random forest model
+rf_model <- randomForest(target ~ .,
+                         data = train_glm,
+                         ntree = 300,
+                         mtry = default_mtry,
+                         importance = TRUE)
+
+#display the model results
+print(rf_model)
+
+#display the final out-of-bag error
+tail(rf_model$err.rate, 1)
+
+#display the out-of-bag confusion matrix
+rf_model$confusion
+
+#plot the out-of-bag error
+plot(rf_model,
+     col = c("black", "deeppink", "lightsalmon", "pink"),
+     lwd = 2,
+     main = "Random Forest Out-of-Bag Error")
+
+#add the legend
+legend("topright",
+       legend = c("Overall", "Dropout",
+                  "Enrolled", "Graduate"),
+       col = c("black", "deeppink",
+               "lightsalmon", "pink"),
+       lty = 1,
+       cex = 0.8)
+
+#extract variable importance
+rf_importance <- importance(rf_model)
+
+rf_importance
+
+#adjust the plot margins
+par(mar = c(5, 15, 4, 2))
+
+#plot the 15 most important predictors
+varImpPlot(rf_model,
+           n.var = 15,
+           type = 1,
+           col = "deeppink",
+           cex = 0.7,
+           main = "Random Forest Variable Importance")
+
+#reset the plot margins
+par(mar = c(5, 4, 4, 2) + 0.1)
+
+default_mtry
+
+print(rf_model)
+
+tail(rf_model$err.rate, 1)
+
+rf_model$confusion
+
+#random forest hyperparameter tuning
+set.seed(42)
+
+#define candidate mtry values
+mtry_values <- c(5, 10, 15, 20, 30)
+
+#store cross-validation results
+rf_cv_results <- data.frame()
+
+#repeat the process for each fold
+for (i in seq_along(cv_folds)) {
+  
+  #create fold training and validation datasets
+  fold_train <- train_data[-cv_folds[[i]], ]
+  fold_valid <- train_data[cv_folds[[i]], ]
+  
+  #preprocess both datasets
+  processed <- prepare_fold(fold_train, fold_valid)
+  
+  #test each mtry value
+  for (m in mtry_values) {
+    
+    #fit the random forest model
+    model <- randomForest(
+      target ~ .,
+      data = processed$train,
+      ntree = 300,
+      mtry = m,
+      importance = FALSE
+    )
+    
+    #predict validation classes
+    predictions <- predict(
+      model,
+      newdata = processed$valid
+    )
+    
+    #calculate validation accuracy
+    accuracy <- mean(
+      predictions == processed$valid$target
+    )
+    
+    #calculate the confusion matrix
+    cm <- caret::confusionMatrix(
+      predictions,
+      processed$valid$target
+    )
+    
+    #calculate macro f1-score
+    macro_f1 <- mean(cm$byClass[, "F1"])
+    
+    #calculate class-specific recall
+    recall <- cm$byClass[, "Sensitivity"]
+    
+    #store the results
+    rf_cv_results <- rbind(
+      rf_cv_results,
+      data.frame(
+        Fold = i,
+        Mtry = m,
+        Accuracy = accuracy,
+        Macro_F1 = macro_f1,
+        Dropout_Recall = recall[1],
+        Enrolled_Recall = recall[2],
+        Graduate_Recall = recall[3]
+      )
+    )
+    
+    #display progress
+    cat("Fold:", i,
+        "| Mtry:", m,
+        "| Accuracy:", round(accuracy, 4),
+        "| Macro F1:", round(macro_f1, 4), "\n")
+  }
+}
+
+#summarise the cross-validation results
+rf_cv_summary <- aggregate(
+  cbind(Accuracy,
+        Macro_F1,
+        Dropout_Recall,
+        Enrolled_Recall,
+        Graduate_Recall) ~ Mtry,
+  data = rf_cv_results,
+  FUN = mean
+)
+
+#convert the results to percentages
+rf_cv_summary[, -1] <- rf_cv_summary[, -1] * 100
+
+#display the results
+round(rf_cv_summary, 2)
+
+#identify the best mtry using macro f1-score
+best_mtry <- rf_cv_summary$Mtry[
+  which.max(rf_cv_summary$Macro_F1)
+]
+
+best_mtry
+
+#plot cross-validation accuracy and macro f1-score
+plot(rf_cv_summary$Mtry,
+     rf_cv_summary$Accuracy,
+     type = "b",
+     pch = 19,
+     col = "deeppink",
+     lwd = 2,
+     ylim = range(c(rf_cv_summary$Accuracy,
+                    rf_cv_summary$Macro_F1)),
+     main = "Random Forest Hyperparameter Tuning",
+     xlab = "Mtry",
+     ylab = "Performance (%)")
+
+#add macro f1-score
+lines(rf_cv_summary$Mtry,
+      rf_cv_summary$Macro_F1,
+      type = "b",
+      pch = 19,
+      col = "lightsalmon",
+      lwd = 2)
+
+#highlight the selected mtry
+abline(v = best_mtry,
+       col = "grey",
+       lty = 2)
+
+#add the legend
+legend("bottomright",
+       legend = c("Accuracy", "Macro F1"),
+       col = c("deeppink", "lightsalmon"),
+       lty = 1,
+       pch = 19,
+       cex = 0.8)
+round(rf_cv_summary, 2)
+
+best_mtry
+
+#fit the final random forest model
+set.seed(42)
+
+rf_final <- randomForest(target ~ .,
+                         data = train_glm,
+                         ntree = 300,
+                         mtry = best_mtry,
+                         importance = TRUE)
+
+#display the final model
+print(rf_final)
+
+#display the final out-of-bag error
+tail(rf_final$err.rate, 1)
+
+#calculate the out-of-bag accuracy
+rf_oob_accuracy <- 1 - tail(rf_final$err.rate[, "OOB"], 1)
+
+rf_oob_accuracy * 100
+
+#display the final out-of-bag confusion matrix
+rf_final$confusion
+
+#compare the initial and final random forest models
+rf_comparison <- data.frame(
+  Model = c("Initial Random Forest",
+            "Final Random Forest"),
+  
+  Mtry = c(default_mtry, best_mtry),
+  
+  Trees = c(rf_model$ntree, rf_final$ntree),
+  
+  OOB_Error = c(tail(rf_model$err.rate[, "OOB"], 1),
+                tail(rf_final$err.rate[, "OOB"], 1))
+)
+
+#calculate out-of-bag accuracy
+rf_comparison$OOB_Accuracy <- 
+  (1 - rf_comparison$OOB_Error) * 100
+
+#convert error rates to percentages
+rf_comparison$OOB_Error <- rf_comparison$OOB_Error * 100
+
+#display the model comparison
+rf_comparison
+
+#extract final variable importance
+rf_final_importance <- importance(rf_final, type = 1)
+
+#select the 15 most important predictors
+top_final_importance <- sort(rf_final_importance[, 1],
+                             decreasing = TRUE)[1:15]
+
+#save the variable importance plot
+png("plots/rf_final_importance.png",
+    width = 1800,
+    height = 1200,
+    res = 150)
+
+#adjust plot margins
+par(mar = c(5, 20, 4, 2))
+
+#plot the most important predictors
+barplot(rev(top_final_importance),
+        horiz = TRUE,
+        las = 1,
+        col = "deeppink",
+        border = NA,
+        cex.names = 0.8,
+        main = "Final Random Forest Variable Importance",
+        xlab = "Mean Decrease Accuracy")
+
+#close the graphics device
+dev.off()
+
+#display the most important predictors
+top_final_importance
+
+#save cross-validation results
+write.csv(rf_cv_results,
+          "results/rf_cv_results.csv",
+          row.names = FALSE)
+
+#save cross-validation summary
+write.csv(rf_cv_summary,
+          "results/rf_cv_summary.csv",
+          row.names = FALSE)
+
+#save the model comparison
+write.csv(rf_comparison,
+          "results/rf_model_comparison.csv",
+          row.names = FALSE)
+
+#save variable importance
+write.csv(rf_final_importance,
+          "results/rf_variable_importance.csv")
