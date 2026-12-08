@@ -1168,3 +1168,407 @@ write.csv(rf_comparison,
 #save variable importance
 write.csv(rf_final_importance,
           "results/rf_variable_importance.csv")
+
+print(rf_final)
+
+rf_comparison
+
+rf_final$confusion
+
+top_final_importance
+
+# 11. Support Vector Machine ---------------------------------
+
+#load required package
+library(e1071)
+
+#set seed for reproducibility
+set.seed(42)
+
+#calculate the default gamma value
+default_gamma <- 1 / (ncol(train_glm) - 1)
+
+default_gamma
+
+#fit the initial svm model
+svm_model <- svm(target ~ .,
+                 data = train_glm,
+                 type = "C-classification",
+                 kernel = "radial",
+                 cost = 1,
+                 gamma = default_gamma,
+                 scale = FALSE,
+                 probability = TRUE)
+
+#display the model summary
+summary(svm_model)
+
+#check the total number of support vectors
+svm_model$tot.nSV
+
+#check the number of support vectors per class
+svm_model$nSV
+
+#check the class labels
+svm_model$levels
+
+#predict the training outcomes
+svm_train_pred <- predict(svm_model,
+                          newdata = train_glm)
+
+#calculate the training confusion matrix
+svm_train_cm <- caret::confusionMatrix(
+  svm_train_pred,
+  train_glm$target
+)
+
+#display the confusion matrix
+svm_train_cm
+
+#calculate training accuracy
+svm_train_accuracy <- mean(
+  svm_train_pred == train_glm$target
+)
+
+svm_train_accuracy * 100
+
+#calculate training macro f1-score
+svm_train_macro_f1 <- mean(
+  svm_train_cm$byClass[, "F1"]
+)
+
+svm_train_macro_f1 * 100
+
+default_gamma
+
+summary(svm_model)
+
+svm_model$tot.nSV
+
+svm_model$nSV
+
+svm_train_cm
+
+svm_train_accuracy * 100
+
+svm_train_macro_f1 * 100
+
+#svm hyperparameter tuning
+set.seed(42)
+
+#define candidate hyperparameters
+cost_values <- c(0.1, 1, 10)
+gamma_values <- c(0.001, 0.01, 0.1)
+
+#create combinations of cost and gamma
+svm_grid <- expand.grid(
+  Cost = cost_values,
+  Gamma = gamma_values
+)
+
+svm_grid
+
+#store cross-validation results
+svm_cv_results <- data.frame()
+
+#repeat the process for each fold
+for (i in seq_along(cv_folds)) {
+  
+  #create fold training and validation datasets
+  fold_train <- train_data[-cv_folds[[i]], ]
+  fold_valid <- train_data[cv_folds[[i]], ]
+  
+  #preprocess both datasets
+  processed <- prepare_fold(fold_train, fold_valid)
+  
+  #test each hyperparameter combination
+  for (j in seq_len(nrow(svm_grid))) {
+    
+    #extract the hyperparameters
+    c_value <- svm_grid$Cost[j]
+    g_value <- svm_grid$Gamma[j]
+    
+    #fit the svm model
+    model <- svm(
+      target ~ .,
+      data = processed$train,
+      type = "C-classification",
+      kernel = "radial",
+      cost = c_value,
+      gamma = g_value,
+      scale = FALSE,
+      probability = FALSE
+    )
+    
+    #predict validation classes
+    predictions <- predict(
+      model,
+      newdata = processed$valid
+    )
+    
+    #calculate validation accuracy
+    accuracy <- mean(
+      predictions == processed$valid$target
+    )
+    
+    #calculate the confusion matrix
+    cm <- caret::confusionMatrix(
+      predictions,
+      processed$valid$target
+    )
+    
+    #calculate class-specific f1-scores
+    f1_scores <- cm$byClass[, "F1"]
+    
+    #handle undefined f1-scores
+    f1_scores[is.na(f1_scores)] <- 0
+    
+    #calculate macro f1-score
+    macro_f1 <- mean(f1_scores)
+    
+    #calculate class-specific recall
+    recall <- cm$byClass[, "Sensitivity"]
+    
+    #store the results
+    svm_cv_results <- rbind(
+      svm_cv_results,
+      data.frame(
+        Fold = i,
+        Cost = c_value,
+        Gamma = g_value,
+        Accuracy = accuracy,
+        Macro_F1 = macro_f1,
+        Dropout_Recall = recall[1],
+        Enrolled_Recall = recall[2],
+        Graduate_Recall = recall[3]
+      )
+    )
+    
+    #display progress
+    cat("Fold:", i,
+        "| Cost:", c_value,
+        "| Gamma:", g_value,
+        "| Accuracy:", round(accuracy, 4),
+        "| Macro F1:", round(macro_f1, 4), "\n")
+  }
+}
+
+#summarise cross-validation results
+svm_cv_summary <- aggregate(
+  cbind(Accuracy,
+        Macro_F1,
+        Dropout_Recall,
+        Enrolled_Recall,
+        Graduate_Recall) ~ Cost + Gamma,
+  data = svm_cv_results,
+  FUN = mean
+)
+
+#convert performance metrics to percentages
+svm_cv_summary[, -(1:2)] <-
+  svm_cv_summary[, -(1:2)] * 100
+
+#sort the results by macro f1-score
+svm_cv_summary <- svm_cv_summary[
+  order(svm_cv_summary$Macro_F1,
+        decreasing = TRUE), ]
+
+#display the results
+round(svm_cv_summary, 4)
+
+#identify the best hyperparameter combination
+best_svm <- svm_cv_summary[1, ]
+
+best_svm
+
+#extract the selected hyperparameters
+best_cost <- best_svm$Cost
+best_gamma <- best_svm$Gamma
+
+best_cost
+best_gamma
+
+#check that all 45 models were evaluated
+nrow(svm_cv_results)#summarise cross-validation results
+svm_cv_summary <- aggregate(
+  cbind(Accuracy,
+        Macro_F1,
+        Dropout_Recall,
+        Enrolled_Recall,
+        Graduate_Recall) ~ Cost + Gamma,
+  data = svm_cv_results,
+  FUN = mean
+)
+
+#convert performance metrics to percentages
+svm_cv_summary[, -(1:2)] <-
+  svm_cv_summary[, -(1:2)] * 100
+
+#sort the results by macro f1-score
+svm_cv_summary <- svm_cv_summary[
+  order(svm_cv_summary$Macro_F1,
+        decreasing = TRUE), ]
+
+#display the results
+round(svm_cv_summary, 4)
+
+#identify the best hyperparameter combination
+best_svm <- svm_cv_summary[1, ]
+
+best_svm
+
+#extract the selected hyperparameters
+best_cost <- best_svm$Cost
+best_gamma <- best_svm$Gamma
+
+best_cost
+best_gamma
+
+#check that all 45 models were evaluated
+nrow(svm_cv_results)
+
+#create a matrix of macro f1-scores
+svm_f1_matrix <- xtabs(
+  Macro_F1 ~ Cost + Gamma,
+  data = svm_cv_summary
+)
+
+#plot the hyperparameter comparison
+barplot(svm_f1_matrix,
+        beside = TRUE,
+        col = c("deeppink", "lightsalmon", "pink"),
+        main = "SVM Hyperparameter Tuning",
+        xlab = "Gamma",
+        ylab = "Mean Validation Macro F1 (%)",
+        ylim = c(0, 100),
+        legend.text = paste("Cost =", cost_values),
+        args.legend = list(x = "topright",
+                           cex = 0.8))
+
+round(svm_cv_summary, 4)
+
+best_svm
+
+best_cost
+
+best_gamma
+
+nrow(svm_cv_results)
+
+#fit the final svm model
+set.seed(42)
+
+svm_final <- svm(target ~ .,
+                 data = train_glm,
+                 type = "C-classification",
+                 kernel = "radial",
+                 cost = best_cost,
+                 gamma = best_gamma,
+                 scale = FALSE,
+                 probability = TRUE)
+
+#display the final model summary
+summary(svm_final)
+
+#check the total number of support vectors
+svm_final$tot.nSV
+
+#calculate the percentage of support vectors
+svm_final$tot.nSV / nrow(train_glm) * 100
+
+#check the number of support vectors per class
+svm_final$nSV
+
+#check the selected hyperparameters
+svm_final$cost
+svm_final$gamma
+
+#predict the training outcomes
+svm_final_train_pred <- predict(
+  svm_final,
+  newdata = train_glm
+)
+
+#calculate the training confusion matrix
+svm_final_train_cm <- caret::confusionMatrix(
+  svm_final_train_pred,
+  train_glm$target
+)
+
+svm_final_train_cm
+
+#calculate training accuracy
+svm_final_train_accuracy <- mean(
+  svm_final_train_pred == train_glm$target
+)
+
+svm_final_train_accuracy * 100
+
+#calculate training macro f1-score
+svm_final_f1 <- svm_final_train_cm$byClass[, "F1"]
+
+#handle undefined f1-scores
+svm_final_f1[is.na(svm_final_f1)] <- 0
+
+svm_final_train_macro_f1 <- mean(svm_final_f1)
+
+svm_final_train_macro_f1 * 100
+
+#compare the initial and final svm models
+svm_comparison <- data.frame(
+  Model = c("Initial SVM", "Final SVM"),
+  
+  Cost = c(svm_model$cost,
+           svm_final$cost),
+  
+  Gamma = c(svm_model$gamma,
+            svm_final$gamma),
+  
+  Support_Vectors = c(svm_model$tot.nSV,
+                      svm_final$tot.nSV),
+  
+  Training_Accuracy = c(svm_train_accuracy,
+                        svm_final_train_accuracy) * 100,
+  
+  Training_Macro_F1 = c(svm_train_macro_f1,
+                        svm_final_train_macro_f1) * 100
+)
+
+#display the model comparison
+svm_comparison
+
+#save the svm hyperparameter tuning plot
+png("plots/svm_hyperparameter_tuning.png",
+    width = 1800,
+    height = 1200,
+    res = 200)
+
+barplot(svm_f1_matrix,
+        beside = TRUE,
+        col = c("deeppink", "lightsalmon", "pink"),
+        main = "SVM Hyperparameter Tuning",
+        xlab = "Gamma",
+        ylab = "Mean Validation Macro F1 (%)",
+        ylim = c(0, 100),
+        legend.text = paste("Cost =", cost_values),
+        args.legend = list(x = "topright",
+                           cex = 0.8))
+
+dev.off()
+
+#save cross-validation results
+write.csv(svm_cv_results,
+          "results/svm_cv_results.csv",
+          row.names = FALSE)
+
+#save cross-validation summary
+write.csv(svm_cv_summary,
+          "results/svm_cv_summary.csv",
+          row.names = FALSE)
+
+#save the model comparison
+write.csv(svm_comparison,
+          "results/svm_model_comparison.csv",
+          row.names = FALSE)
+
+

@@ -1,0 +1,3 @@
+"Model","Cost","Gamma","Support_Vectors","Training_Accuracy","Training_Macro_F1"
+"Initial SVM",1,0.0087719298245614,2442,83.9310929116069,78.452525301773
+"Final SVM",10,0.001,1991,79.6667608020333,72.8053997564194
